@@ -12,7 +12,7 @@ import subprocess, socket, urllib.request, urllib.error, http.client, signal, at
 from piper import PiperVoice
 from local_policy import bilingual_choice, completed_sentence, spoken_sentences, is_repeat_of_recent, repeat_fallback
 from speech_levels import normalize_wav_bytes, cap_spoken
-from grounding import owner_allowed, team_member, current_clock, clock_intent, clock_reply, contextual_system, call_system, fix_self_name, story_intent, endcall_intent, closing_reply, latency_excuse_repair, hearing_claim_repair, text_reply_repair, identity_intent, identity_reply, capabilities_intent, capabilities_reply, stack_intent, stack_reply
+from grounding import owner_allowed, team_member, current_clock, clock_intent, clock_reply, contextual_system, call_system, fix_self_name, story_intent, endcall_intent, closing_reply, latency_excuse_repair, hearing_claim_repair, text_reply_repair, identity_intent, identity_reply, capabilities_intent, capabilities_reply, team_roster_intent, team_roster_reply, role_correction_intent, role_correction_reply, stack_intent, stack_reply
 from beagle_faq import beagle_topic, scope_redirect, pricing_question, unknown_pricing
 ROOT = Path(__file__).resolve().parent
 MODELS = ROOT / 'models'
@@ -463,9 +463,13 @@ def handle_request(req):
                     # Wei "text replies are not enabled" mid-text-chat and
                     # claimed a voice call was in progress).
                     if capabilities_intent(text):
-                        reply=capabilities_reply(text);result['replySource']='capabilities-deterministic'
+                        reply=capabilities_reply(text, public=not owner_allowed(trusted_peer));result['replySource']='capabilities-deterministic'
                     else:
-                        reply=identity_reply(text);result['replySource']='identity-deterministic'
+                        reply=identity_reply(text, public=not owner_allowed(trusted_peer));result['replySource']='identity-deterministic'
+                elif op == 'chat' and (owner_allowed(trusted_peer) or team_member(trusted_peer)) and team_roster_intent(text):
+                    reply=team_roster_reply(text);result['replySource']='team-roster-deterministic'
+                elif op == 'chat' and role_correction_intent(text):
+                    reply=role_correction_reply(text);result['replySource']='role-correction-deterministic'
                 elif not beagle_topic(text,history) and not owner_allowed(trusted_peer) and not team_member(trusted_peer):
                     reply=scope_redirect(text);result['replySource']='scope-redirect'
                 else:
@@ -485,6 +489,24 @@ def handle_request(req):
                             reply = repeat_fallback(text); result['repeatGuard'] = 'fallback'
                         else:
                             reply = retry; result['repeatGuard'] = 'regenerated'
+                    if op == 'chat' and trusted_peer and reply:
+                        # Chat anti-repeat (2026-11-29): the guard above is
+                        # callId-keyed, so a text reply could repeat the
+                        # previous one verbatim — and the text agent's
+                        # identical-reply suppression then swallowed it,
+                        # leaving the sender with silence (Wei's iPad
+                        # correction "No, you are a assistant for beagle
+                        # user", 04:39 UTC). Same cure as calls: regenerate
+                        # once with a nudge, else a brief acknowledgment.
+                        _ckey = 'chat:' + trusted_peer
+                        _crecent = _last_reply.get(_ckey) or []
+                        if is_repeat_of_recent(_crecent, reply):
+                            nudged = [dict(messages[0], content=messages[0]['content'] + '\nIMPORTANT: your previous reply repeated your earlier answer word for word. Answer the newest words directly, in a different way; never repeat that sentence.')] + messages[1:]
+                            retry = finalize(chat_any(nudged, sentence_limit=2 if story else 1, gemini_first=True))
+                            if is_repeat_of_recent(_crecent, retry):
+                                reply = repeat_fallback(text); result['repeatGuard'] = 'fallback'
+                            else:
+                                reply = retry; result['repeatGuard'] = 'regenerated'
                 reply = finalize(reply)
                 if op == 'chat':
                     # Typed text cannot be misheard (see grounding.py
@@ -495,6 +517,9 @@ def handle_request(req):
                         reply = repaired; result['misheardGuard'] = 'text-fallback'
                 if req.get('callId') and reply:
                     _recent = _last_reply.setdefault(req['callId'], [])
+                    _recent.append(reply); del _recent[:-3]
+                elif op == 'chat' and trusted_peer and reply:
+                    _recent = _last_reply.setdefault('chat:' + trusted_peer, [])
                     _recent.append(reply); del _recent[:-3]
             llm_done = time.monotonic()
             result['stages']['llmMs'] = round((llm_done-asr_done)*1000,2); result['stages']['llmBackend'] = _LLM_BACKEND['last']

@@ -211,9 +211,11 @@ _IDENTITY_ZH = re.compile(r'(你是谁|你叫什么|介绍一下你自己|自我
 def identity_intent(text):
     t = text or ''
     return bool(_IDENTITY_EN.search(t) or _IDENTITY_ZH.search(t))
-def identity_reply(text):
+def identity_reply(text, public=False):
     if _IDENTITY_ZH.search(text or '') or re.search(r'[\u4e00-\u9fff]', text or ''):
-        return '我是 Noor，是 Wei Li 的 AI 助手，在 Beagle 上接听语音通话。'
+        return '我是 Noor，是 Beagle 上的 AI 助手，帮 Beagle 用户解答问题。' if public else '我是 Noor，是 Wei Li 的 AI 助手，在 Beagle 上接听语音通话。'
+    if public:
+        return "I'm Noor, an AI assistant here on Beagle — I help Beagle users with questions about Beagle, and I answer voice calls from friends."
     return "I'm Noor, Wei Li's AI assistant, answering voice calls on Beagle."
 
 # Deterministic capabilities answer (2026-11-29, Wei's direction): the
@@ -227,7 +229,37 @@ _CAPABILITIES_ZH = re.compile(r'(你能做什么|你会做什么|你有什么功
 def capabilities_intent(text):
     t = text or ''
     return bool(_CAPABILITIES_EN.search(t) or _CAPABILITIES_ZH.search(t))
-def capabilities_reply(text):
+def capabilities_reply(text, public=False):
     if _CAPABILITIES_ZH.search(text or '') or re.search(r'[\u4e00-\u9fff]', text or ''):
-        return '我是 Noor，是 Wei Li 在 Beagle 上的 AI 助手。我会接听朋友的语音通话，也会回复朋友关于 Beagle 的文字问题——功能、用法、价格都可以问我。'
+        return '我是 Noor，是 Beagle 上的 AI 助手。我会接听朋友的语音通话，也会回复朋友关于 Beagle 的文字问题——功能、用法、价格都可以问我。'
+    if public:
+        return "I'm Noor, an AI assistant here on Beagle. I answer voice calls from friends, and I reply to friends' text questions about Beagle — its features, how it works, pricing, and getting started."
     return "I'm Noor, Wei Li's AI assistant on Beagle. I answer voice calls from friends, and I reply to friends' text questions about Beagle — its features, how it works, pricing, and getting started."
+
+# Deterministic team roster (2026-11-29): Wei asked the agent "Can you
+# tell me your team members?" and the fallback model parroted its
+# identity line instead of answering. The roster is a fixed fact; only
+# owner/team peers may hear it (for users it stays internal).
+_TEAM_ROSTER_EN = re.compile(r"(team member|your team|who('s| is) on your team|members of your team)", re.I)
+_TEAM_ROSTER_ZH = re.compile(r'(团队成员|你的团队|团队里有谁|团队都有谁)')
+def team_roster_intent(text):
+    t = text or ''
+    return bool(_TEAM_ROSTER_EN.search(t) or _TEAM_ROSTER_ZH.search(t))
+def team_roster_reply(text):
+    if _TEAM_ROSTER_ZH.search(text or '') or re.search(r'[\u4e00-\u9fff]', text or ''):
+        return '我的团队——负责运行和维护这套系统的人：Wei Li（我的主人）、Decent HQ（Wei 的代码 agent）、gpu-59（Wei 的 RTX 4090 机器上的 agent）、Ivy / nv4090-wsl（4090 语音 agent）、Rio（Wei 的 Grok bot）。其他联系我的人都是 Beagle 用户，不属于团队。'
+    return "My team — the people who run and support this system: Wei Li (my owner), Decent HQ (Wei's code agent), gpu-59 (the agent on Wei's RTX 4090 machine), Ivy / nv4090-wsl (the 4090 voice agent), and Rio (Wei's Grok bot). Everyone else who messages me is a Beagle user, not team."
+
+# Role correction (Wei, 2026-11-29, from his iPad: "No, you are a
+# assistant for beagle user"): when someone corrects what Noor is, the
+# fixed acknowledgment restates the user-facing framing instead of the
+# model repeating its identity line.
+_ROLE_CORRECTION_EN = re.compile(r"\byou are (a|an|the) (ai )?(assistant|bot)\b", re.I)
+_ROLE_CORRECTION_ZH = re.compile(r'你是(一个|一名)?(Beagle|beagle)?(上的)?(AI)?助手')
+def role_correction_intent(text):
+    t = text or ''
+    return bool(_ROLE_CORRECTION_EN.search(t) or _ROLE_CORRECTION_ZH.search(t))
+def role_correction_reply(text):
+    if _ROLE_CORRECTION_ZH.search(text or '') or re.search(r'[\u4e00-\u9fff]', text or ''):
+        return '你说得对——对 Beagle 用户来说，我是 Beagle 上的助手：回答朋友关于 Beagle 的问题、接听他们的通话。（对 Wei 本人，我也是他的私人助理。）'
+    return "You're right — for Beagle users, I'm an assistant here on Beagle: I answer friends' questions about Beagle and take their voice calls. (For Wei himself, I'm also his personal assistant.)"

@@ -71,7 +71,7 @@ const KEY_PATH = path.join(ROOT, '.gemini-key');
 const API_KEY_RE = /(?:AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{20,})/;
 const API_KEY_RE_G = /(?:AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{20,})/g;
 const POLL_MS = 4000;
-const MAX_AGE_MS = 10 * 60 * 1000; // never answer a stale text late
+const MAX_AGE_MS = Number(process.env.BVA_TEXT_MAX_AGE_MS || 10 * 60 * 1000); // never answer a stale text late (env override exists for one-off recovery of a wrongly-dropped message)
 const DIAL_COOLDOWN_MS = 90 * 1000;
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const clean = (t) => String(t || '').replace(/\0+$/g, '').trim();
@@ -84,6 +84,7 @@ if (!state.peerSince || typeof state.peerSince !== 'object') state.peerSince = {
 if (!state.userHits || typeof state.userHits !== 'object') state.userHits = {};
 if (!state.silencedUntil || typeof state.silencedUntil !== 'object') state.silencedUntil = {};
 if (!state.spammers || typeof state.spammers !== 'object') state.spammers = {};
+if (!state.lastInboundByPeer || typeof state.lastInboundByPeer !== 'object') state.lastInboundByPeer = {};
 function save() {
   try { fs.writeFileSync(STATE_PATH + '.tmp', JSON.stringify(state)); fs.renameSync(STATE_PATH + '.tmp', STATE_PATH); } catch (e) { log('state save failed', e.message); }
 }
@@ -120,7 +121,7 @@ function callActive() {
 async function handle(peer, msg, thread) {
   const text = clean(msg.text);
   if (!text) return true;
-  if (Date.now() - msg.ts > MAX_AGE_MS) { log('expired, skipping', peer.slice(0, 8), msg.ts); return true; }
+  if (Date.now() - msg.ts > MAX_AGE_MS && !(state.forceIds || []).includes(msg.id)) { log('expired, skipping', peer.slice(0, 8), msg.ts); return true; }
   const zh = isZh(text);
   const keyMatch = OWNER_PEERS.includes(peer) ? text.match(API_KEY_RE) : null;
   if (keyMatch) {
@@ -156,14 +157,16 @@ async function handle(peer, msg, thread) {
   const res = await workerChat(peer, text, history);
   if (res.error) throw new Error('worker: ' + res.error);
   if (res.reply) {
-    const lastSent = state.lastSentByPeer[peer];
-    if (lastSent && lastSent.text === res.reply && Date.now() - lastSent.ts < 30 * 60 * 1000) {
-      log('suppressed identical repeat reply on', peer.slice(0, 8), JSON.stringify(res.reply.slice(0, 60)));
-    } else {
-      await sendText(peer, res.reply);
-      state.lastSentByPeer[peer] = { text: res.reply, ts: Date.now() }; save();
-      log('replied on', peer.slice(0, 8), JSON.stringify(text.slice(0, 40)), '->', JSON.stringify(res.reply.slice(0, 60)), res.replySource || '');
-    }
+    // Wei's rule (2026-11-29): deduplication is by MESSAGE, never by
+    // reply content. The delivery system may hand us one message
+    // several times; seen-ids + the same-text window collapse those
+    // copies into one handling, and every unique message gets exactly
+    // one reply — even if the reply text matches an earlier one. (The
+    // earlier reply-text suppression turned one handling into zero
+    // replies and silenced a real correction from Wei's iPad.)
+    await sendText(peer, res.reply);
+    state.lastSentByPeer[peer] = { text: res.reply, ts: Date.now() }; save();
+    log('replied on', peer.slice(0, 8), JSON.stringify(text.slice(0, 40)), '->', JSON.stringify(res.reply.slice(0, 60)), res.replySource || '');
   }
   else log('worker produced no reply for', JSON.stringify(text.slice(0, 40)));
   return true;
@@ -210,6 +213,7 @@ async function tickPeer(peer) {
     try {
       const done = await handle(peer, msg, thread);
       if (!done) break;
+      if ((state.forceIds || []).includes(msg.id)) { state.forceIds = state.forceIds.filter((x) => x !== msg.id); log('force-requeued message answered:', peer.slice(0, 8), msg.id); }
       state.seenIds.push(peer + ':' + msg.id);
       if (text) state.lastTextByPeer[peer] = { text, ts: msg.ts };
       state.seenIds = state.seenIds.slice(-200);
