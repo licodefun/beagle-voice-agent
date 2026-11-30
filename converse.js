@@ -60,6 +60,12 @@ try {
    if(!(current.friends||[]).some(f=>f.userid===peer&&f.accepted===true)){log('DOORBELL_NOT_FRIEND',callId,peer);return;}
   }catch(e){log('DOORBELL_FRIEND_CHECK_FAILED',callId,e.message);return;}
   void backend.request({op:'warm',trustedPeerId:peer}).catch(()=>{});
+  // RSP wake (2026-11-24): if this doorbell carries a sealed RSP/2
+  // invitation, the call belongs to the rendezvous path, not the
+  // socket.io room — hand it to the RspCallBridge and stop here. The
+  // friend check above has already run; the bridge re-checks isFriend
+  // before ringing.
+  if(await signaling.tryRspDoorbell(evt)){log('DOORBELL_RSP',callId,peer);return;}
   const entry={callId,timer:null,acceptTimer:null};
   // Ring-first callers (iOS/Android, per HQ 2026-11-13): after the push
   // the phone joins the room and waits for an accept — it sends NO
@@ -81,6 +87,10 @@ try {
  const factory=relayOnlyPeerConnectionFactory(relay,log);
  const createPC=config=>{const pc=factory(config);mediaPCs.add(pc);pc.connectionStateChange.subscribe(state=>{if(state==='closed')mediaPCs.delete(pc);});return pc;};
  engine=new PW.CallEngine({selfId:process.env.AGENT_NAME||'Noor',signaling,createPeerConnection:createPC,getLocalMedia:async()=>(callSrc??freshSrc()).stream,iceServers:relay,shrinkVideoCodecs:false});
+ // The engine constructor has registered its signal handler with the
+ // CombinedSignaling — now the standing RSP/2 listener may start (a ring
+ // delivers the caller's offer through that handler).
+ signaling.startRsp();
  engine.on('incomingCall',async info=>{
   // Ring-time warm-up: prime the shared worker's prompt cache with this
   // peer's call prompt while the call is being set up (fire-and-forget).
