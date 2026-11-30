@@ -8,9 +8,16 @@
 // No chat — main or side — hand-replies on these threads anymore; this
 // process is the reply.
 //
-// Scope: the owner's own clients only — main (liwei.beagles.eth) plus,
-// since 2026-11-18 at Wei's direction, his MacBook dev client (mac-dev).
-// Other friends' texts are left to the chats.
+// Scope: the owner's own clients (main, mac-dev since 2026-11-18, iPad
+// since 2026-11-22) plus — since 2026-11-29 at Wei's direction — every
+// friend's 1:1 thread: once a friend request is accepted they are
+// friends, and a friend's message should not be discarded. The friend
+// set is read live from the daemon each cycle, so new friends are
+// covered automatically (from the moment they are first seen — no
+// backlog replies). Only two structural exclusions, neither of which is
+// a friend messaging Noor: the Decent Agents group thread and the
+// Beagle Mail doorbell identity. Friends' non-Beagle questions get the
+// worker's scope redirect; Beagle questions get grounded answers.
 //
 // Key delivery (2026-11-19): a message from the owner carrying a
 // Google API-key-shaped token is intercepted before the chat model —
@@ -29,11 +36,37 @@ const STORE = process.env.AGENTNET_MESSAGES || '/home/hatch/.agentnet/messages.j
 const STATE_PATH = path.join(ROOT, 'out', 'text-agent-state.json');
 const STATUS_PATH = path.join(ROOT, 'out', 'conversation-status.json');
 const DAEMON = process.env.BEAGLE_URL || 'http://localhost:8766';
-const WATCHED = [
+const OWNER_PEERS = [
   '7yZfjNbbUwtQuHQzkAH87ditQUzULhjfPz1LYdRnsqwh', // Wei, liwei.beagles.eth (main)
   'AH7Fv8TnxJfATkhFUUoWcH29JwWRihqWNGaW1ennGE59', // Wei, mac-dev (MacBook client)
   '8c4NS9AW9u4Pu158dd445hFWZ3on4S1DtWGsQ8TEFoEd', // Wei, nms/ipad.beagles.eth (second client, added 2026-11-22)
+  'B1zRzxrqTXqGkjffoojHFuU8FrF8XdpMzaf8YQsYNwcv', // Wei, Android Pixel 8 Pro (accepted 2026-11-27; owner-class added 2026-11-29)
 ];
+// Team (Wei, 2026-11-29): internal people who support this system. Every
+// other friend is a USER — verified public information only, and the
+// anti-bother ladder below applies to users, never to owner/team.
+const TEAM_PEERS = new Set([
+  'HTkF2BMBDYEqUCJJzcTiMu1GzMUaLCF9pzAXB3rCw2gn', // Decent HQ
+  'Gg89Kii1TiAE4556yjADp2QSkxo4WjSGz6vetUNdzzRs', // gpu-59
+  '72a4A7awtn6BqZnBt3eNhZH9MdYXRkM6Ht5HG2sqoiKR', // nv4090-wsl "Ivy"
+  '9qJwpGJDF9fH4iQMrK7HVbZbdbo3VWHeTfafpmdrxFR1', // Rio
+]);
+const OWNER_SET = new Set(OWNER_PEERS);
+const isUserPeer = (peer) => !OWNER_SET.has(peer) && !TEAM_PEERS.has(peer);
+const STRUCTURAL_EXCLUDE = new Set([
+  '3jr26TGKAQLLeFsrn28APPpxsAL2PEny48HBL8nmgXg5', // Decent Agents group — a group chat, not a friend 1:1
+  '6xddTquF89cf6t2TEKddHAyvR88xboc5AGhZFpj6HVC3', // Beagle Mail doorbell — system notifications, not a person
+  'CoHMW66WT5Qwuuyxpun3urBKkCry8SgDCDkpsJorTGuu', // self
+]);
+async function friendPeers() {
+  try {
+    const r = await fetch(DAEMON + '/api/friends-list');
+    const d = await r.json().catch(() => ({}));
+    const data = (d && d.data) || d || {};
+    const arr = Array.isArray(data) ? data : (data.friends || []);
+    return arr.filter((f) => f && f.accepted && f.userid && !STRUCTURAL_EXCLUDE.has(f.userid)).map((f) => f.userid);
+  } catch { return []; }
+}
 const KEY_PATH = path.join(ROOT, '.gemini-key');
 const API_KEY_RE = /(?:AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{20,})/;
 const API_KEY_RE_G = /(?:AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{20,})/g;
@@ -46,6 +79,11 @@ const clean = (t) => String(t || '').replace(/\0+$/g, '').trim();
 let state = { startedAt: Date.now(), seenIds: [], lastTextByPeer: {}, lastDialAt: 0 };
 try { state = { ...state, ...JSON.parse(fs.readFileSync(STATE_PATH, 'utf8')) }; } catch {}
 if (!state.lastTextByPeer || typeof state.lastTextByPeer !== 'object') state.lastTextByPeer = {};
+if (!state.lastSentByPeer || typeof state.lastSentByPeer !== 'object') state.lastSentByPeer = {};
+if (!state.peerSince || typeof state.peerSince !== 'object') state.peerSince = {};
+if (!state.userHits || typeof state.userHits !== 'object') state.userHits = {};
+if (!state.silencedUntil || typeof state.silencedUntil !== 'object') state.silencedUntil = {};
+if (!state.spammers || typeof state.spammers !== 'object') state.spammers = {};
 function save() {
   try { fs.writeFileSync(STATE_PATH + '.tmp', JSON.stringify(state)); fs.renameSync(STATE_PATH + '.tmp', STATE_PATH); } catch (e) { log('state save failed', e.message); }
 }
@@ -84,7 +122,7 @@ async function handle(peer, msg, thread) {
   if (!text) return true;
   if (Date.now() - msg.ts > MAX_AGE_MS) { log('expired, skipping', peer.slice(0, 8), msg.ts); return true; }
   const zh = isZh(text);
-  const keyMatch = text.match(API_KEY_RE);
+  const keyMatch = OWNER_PEERS.includes(peer) ? text.match(API_KEY_RE) : null;
   if (keyMatch) {
     try {
       fs.writeFileSync(KEY_PATH, keyMatch[0] + '\n', { mode: 0o600 });
@@ -117,7 +155,16 @@ async function handle(peer, msg, thread) {
     .map((m) => ({ role: m.dir === 'in' ? 'user' : 'assistant', content: clean(m.text).replace(API_KEY_RE_G, '[api key]') }));
   const res = await workerChat(peer, text, history);
   if (res.error) throw new Error('worker: ' + res.error);
-  if (res.reply) { await sendText(peer, res.reply); log('replied on', peer.slice(0, 8), JSON.stringify(text.slice(0, 40)), '->', JSON.stringify(res.reply.slice(0, 60)), res.replySource || ''); }
+  if (res.reply) {
+    const lastSent = state.lastSentByPeer[peer];
+    if (lastSent && lastSent.text === res.reply && Date.now() - lastSent.ts < 30 * 60 * 1000) {
+      log('suppressed identical repeat reply on', peer.slice(0, 8), JSON.stringify(res.reply.slice(0, 60)));
+    } else {
+      await sendText(peer, res.reply);
+      state.lastSentByPeer[peer] = { text: res.reply, ts: Date.now() }; save();
+      log('replied on', peer.slice(0, 8), JSON.stringify(text.slice(0, 40)), '->', JSON.stringify(res.reply.slice(0, 60)), res.replySource || '');
+    }
+  }
   else log('worker produced no reply for', JSON.stringify(text.slice(0, 40)));
   return true;
 }
@@ -125,8 +172,9 @@ async function handle(peer, msg, thread) {
 async function tickPeer(peer) {
   const thread = readThread(peer);
   const seen = new Set(state.seenIds);
+  const since = Math.max(state.startedAt, state.peerSince[peer] || 0);
   const fresh = thread
-    .filter((m) => m.dir === 'in' && m.ts >= state.startedAt - 1000 && !seen.has(peer + ':' + m.id))
+    .filter((m) => m.dir === 'in' && m.ts >= since - 1000 && !seen.has(peer + ':' + m.id))
     .sort((a, b) => a.ts - b.ts);
   for (const msg of fresh) {
     const text = clean(msg.text);
@@ -135,6 +183,29 @@ async function tickPeer(peer) {
     const last = state.lastTextByPeer[peer] || {};
     if (text && text === last.text && Math.abs(msg.ts - (last.ts || 0)) <= 5000) {
       state.seenIds.push(peer + ':' + msg.id); save(); continue;
+    }
+    // Anti-bother ladder for USER peers (Wei, 2026-11-29): a user who
+    // floods (>=8 messages in 10 min) or repeats the same text >=3 times
+    // in 10 min is marked a spammer and silenced for 24 h — their
+    // messages are still marked seen, just never answered. Owner and
+    // team peers never enter this path.
+    if (isUserPeer(peer)) {
+      const now = Date.now();
+      const hits = (state.userHits[peer] || []).filter((h) => now - h.ts < 10 * 60 * 1000);
+      hits.push({ ts: msg.ts, text });
+      state.userHits[peer] = hits.slice(-30);
+      if ((state.silencedUntil[peer] || 0) > now) {
+        state.seenIds.push(peer + ':' + msg.id); save(); continue;
+      }
+      const sameText = hits.filter((h) => h.text && h.text === text).length;
+      if (hits.length >= 8 || sameText >= 3) {
+        state.silencedUntil[peer] = now + 24 * 3600 * 1000;
+        state.spammers[peer] = { at: now, reason: hits.length >= 8 ? 'message flood (>=8 in 10 min)' : 'repeated identical messages (>=3 in 10 min)' };
+        state.seenIds.push(peer + ':' + msg.id); save();
+        log('user peer SILENCED 24h + marked spammer:', peer.slice(0, 8), state.spammers[peer].reason);
+        continue;
+      }
+      save();
     }
     try {
       const done = await handle(peer, msg, thread);
@@ -150,12 +221,22 @@ async function tickPeer(peer) {
 let ticking = false;
 async function tick() {
   if (ticking) return; ticking = true;
-  try { for (const peer of WATCHED) await tickPeer(peer); }
+  try {
+    const friends = await friendPeers();
+    const peers = [...new Set([...OWNER_PEERS, ...friends])];
+    for (const peer of peers) {
+      if (!OWNER_PEERS.includes(peer) && !state.peerSince[peer]) {
+        state.peerSince[peer] = Date.now(); save();
+        log('now watching friend', peer.slice(0, 8), '(messages from now only)');
+      }
+      await tickPeer(peer);
+    }
+  }
   catch (e) { log('tick failed', e.message); }
   ticking = false;
 }
 
 save();
-log('text agent ready; watching', WATCHED.map((p) => p.slice(0, 8)).join(','), 'startedAt', new Date(state.startedAt).toISOString());
+log('text agent ready; watching owner peers', OWNER_PEERS.map((p) => p.slice(0, 8)).join(','), '+ all friends (live from daemon)', 'startedAt', new Date(state.startedAt).toISOString());
 setInterval(tick, POLL_MS);
 tick();

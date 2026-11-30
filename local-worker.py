@@ -12,7 +12,7 @@ import subprocess, socket, urllib.request, urllib.error, http.client, signal, at
 from piper import PiperVoice
 from local_policy import bilingual_choice, completed_sentence, spoken_sentences, is_repeat_of_recent, repeat_fallback
 from speech_levels import normalize_wav_bytes, cap_spoken
-from grounding import owner_allowed, current_clock, clock_intent, clock_reply, contextual_system, call_system, fix_self_name, story_intent, endcall_intent, closing_reply, latency_excuse_repair, hearing_claim_repair, text_reply_repair, identity_intent, identity_reply, stack_intent, stack_reply
+from grounding import owner_allowed, team_member, current_clock, clock_intent, clock_reply, contextual_system, call_system, fix_self_name, story_intent, endcall_intent, closing_reply, latency_excuse_repair, hearing_claim_repair, text_reply_repair, identity_intent, identity_reply, capabilities_intent, capabilities_reply, stack_intent, stack_reply
 from beagle_faq import beagle_topic, scope_redirect, pricing_question, unknown_pricing
 ROOT = Path(__file__).resolve().parent
 MODELS = ROOT / 'models'
@@ -456,10 +456,20 @@ def handle_request(req):
                     # model answered "我会关闭Beagle" on call 9f36a3a6), and
                     # the session hangs up after playing it (endCall flag).
                     reply=closing_reply(text);result['replySource']='call-closing';result['endCall']=True
-                elif not beagle_topic(text,history) and not owner_allowed(trusted_peer):
+                elif op == 'chat' and (capabilities_intent(text) or identity_intent(text)):
+                    # Text surface: identity/capabilities questions get the
+                    # same deterministic treatment as calls — the model
+                    # improvises its own setup otherwise (2026-11-29: it told
+                    # Wei "text replies are not enabled" mid-text-chat and
+                    # claimed a voice call was in progress).
+                    if capabilities_intent(text):
+                        reply=capabilities_reply(text);result['replySource']='capabilities-deterministic'
+                    else:
+                        reply=identity_reply(text);result['replySource']='identity-deterministic'
+                elif not beagle_topic(text,history) and not owner_allowed(trusted_peer) and not team_member(trusted_peer):
                     reply=scope_redirect(text);result['replySource']='scope-redirect'
                 else:
-                    reply=finalize(chat_any(messages,sentence_limit=2 if story else 1,gemini_first=(op=='chat')));result['replySource']='local-model-grounded' if owner_allowed(trusted_peer) else 'local-model-public'
+                    reply=finalize(chat_any(messages,sentence_limit=2 if story else 1,gemini_first=(op=='chat')));result['replySource']='local-model-grounded' if owner_allowed(trusted_peer) else ('local-model-team' if team_member(trusted_peer) else 'local-model-public')
                     call_id = req.get('callId')
                     recent = _last_reply.get(call_id) or []
                     if FAST and call_id and is_repeat_of_recent(recent, reply):
