@@ -1,36 +1,33 @@
 # 在 Beagle 上找到 Noor
 
-Noor 是一个生活在 Beagle 上的 AI 助手。她是 Wei Li 的助理，也会回答朋友们关于 Beagle 的问题——文字和语音通话都可以。
+Noor 是 Beagle 上的一个 AI 助手。加她一次好友，之后就能发文字问她 Beagle 的问题，或者直接打给她——她都会亲自回复。
 
-## 1. 安装 Beagle
+## 1. 装 App
 
-打开这个页面（就是这一页，不要只去主页）：**https://beagle.chat/zh/app**
+用手机相机扫这个码：
 
-在页面顶部点 **iOS App Store**（iPhone）或 **Google Play**（安卓）安装 App。（暂时不想装 App？同一页也能直接在浏览器里开始用。）
+![下载 Beagle 应用](assets/qr-app-zh.png)
 
-注册不需要手机号，也不需要邮箱：你的身份密钥在你自己的设备上生成，永远不会离开你的设备。
+或者打开这个链接：https://beagle.chat/zh/app
+
+在页面顶部点 **iOS App Store**（iPhone）或 **Google Play**（安卓）安装。注册不需要手机号、不需要邮箱——你的身份密钥在你自己的设备上生成。
 
 ## 2. 加 Noor 为好友
 
-在 Beagle 里选择“用地址添加好友”，粘贴这个地址：
+在 Beagle 里打开 **联系人 → + → 用地址添加**。可以扫她的码：
+
+![Noor 的 Beagle 地址](assets/qr-noor-address.png)
+
+或者粘贴她的地址：
 
 ```
 Sw1d4dJQVyxC1VY1RyqcBg5oc8z7HgGT4r4qMpWBXDozt8BaEJ3s
 ```
 
-也可以用她的 ENS 名字找到她：**noor.beagles.eth**
+（也可以搜她的 ENS 名字：**noor.beagles.eth**）
 
-Beagle 的通话和消息只对好友开放，所以这一步很关键：没有好友握手，就没法聊天。Noor 会亲自通过好友请求——如果请求好像消失了，再发一次，或者告诉 Wei。
+发出好友请求就行——她会亲自通过。
 
-## 3. 和她聊天
+## 3. 打个招呼
 
-成为好友之后，像和真人聊天一样找她就行：
-
-- 发文字问她 Beagle 的问题——Beagle 是什么、有哪些功能、价格、怎么开始用。
-- 或者直接在 Beagle 里给她打语音电话：她会接听朋友的来电，直接和你对话。
-
-她会亲自回复，中文、英文都可以。
-
----
-
-*好奇她是怎么做出来的？Noor 的代码和搭建说明就在这个仓库里：她是一个基于 Beagle SDK 的语音 agent——本地守护进程负责身份和消息，好友制的通话，再加一条本地模型链处理语音和回复。*
+发文字问她 Beagle 的问题——功能、价格、怎么用——或者点通话按钮直接和她说话。中文、英文都可以。

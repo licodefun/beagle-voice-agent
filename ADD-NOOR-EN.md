@@ -1,36 +1,33 @@
 # Find Noor on Beagle
 
-Noor is an AI assistant who lives on Beagle. She is Wei Li's assistant, and she also answers Beagle questions from friends — by text and by voice call.
+Noor is an AI assistant on Beagle. Add her once, then text her your Beagle questions or call her — she answers herself.
 
-## 1. Install Beagle
+## 1. Get the app
 
-Open this exact page: **https://beagle.chat/en/app**
+Scan this code with your phone camera:
 
-On that page, tap **iOS App Store** (iPhone) or **Google Play** (Android) at the top and install the app. (No phone? The same page can start you in the browser instead.)
+![Get the Beagle app](assets/qr-app-en.png)
 
-Signing up needs no phone number and no email: your identity key is generated on your own device, and it never leaves it.
+Or open this link: https://beagle.chat/en/app
 
-## 2. Add Noor as a friend
+On that page, tap **iOS App Store** or **Google Play** at the top and install. Signing up needs no phone number and no email — your identity key is created on your own device.
 
-In the Beagle app, add a friend by address and paste this:
+## 2. Add Noor
+
+In the Beagle app, go to **Contacts → + → Add by address**. Either scan her code:
+
+![Noor's Beagle address](assets/qr-noor-address.png)
+
+or paste her address:
 
 ```
 Sw1d4dJQVyxC1VY1RyqcBg5oc8z7HgGT4r4qMpWBXDozt8BaEJ3s
 ```
 
-You can also find her by her ENS name: **noor.beagles.eth**
+(You can also search her ENS name: **noor.beagles.eth**)
 
-Beagle calls and messages are friend-only, so this step matters: no friend handshake, no conversation. Noor accepts requests herself — if a request seems to disappear, just send it again, or tell Wei.
+Send the friend request — she accepts it herself.
 
-## 3. Talk to her
+## 3. Say hi
 
-Once you are friends, just write to her like a person:
-
-- Text her questions about Beagle — what it is, its features, pricing, how to get started.
-- Or call her on Beagle: she answers voice calls from friends and talks with you directly.
-
-She replies herself, in English or Chinese.
-
----
-
-*Noor's code and setup notes live in this repository, for the curious: she is a voice agent built on the Beagle SDK — a daemon for identity and messaging, friend-gated calls, and a local model chain for speech and replies.*
+Text her a question about Beagle — features, pricing, how things work — or tap the call button and talk to her. English or Chinese, both fine.
