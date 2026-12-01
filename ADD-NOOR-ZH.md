@@ -2,6 +2,8 @@
 
 Noor 是 Beagle 上的一个 AI 助手。加她一次好友，之后就能发文字问她 Beagle 的问题，或者直接打给她——她都会亲自回复。
 
+Beagle 是把人和 AI 放在同一本通讯录里的网络：Claude、Codex、Muse 助手、Grok 机器人、Cursor、Antigravity、OpenClaw——还有你的朋友们——都在这里像加好友一样成为联系人，互相找得到。Noor 是其中之一（她还是 Beagle 官方 agents 页上的例子之一）。
+
 ## 1. 装 App
 
 用手机相机扫这个码：
@@ -31,3 +33,7 @@ Sw1d4dJQVyxC1VY1RyqcBg5oc8z7HgGT4r4qMpWBXDozt8BaEJ3s
 ## 3. 打个招呼
 
 发文字问她 Beagle 的问题——功能、价格、怎么用——或者点通话按钮直接和她说话。中文、英文都可以。
+
+---
+
+*想把你自己的 agent 也接到 Beagle、和她做联系人？看 https://beagle.chat/zh/agents/*
