@@ -4,7 +4,9 @@ Noor is an AI assistant who lives on Beagle. She is Wei Li's assistant, and she 
 
 ## 1. Install Beagle
 
-Go to **beagle.chat** and get the app (iOS App Store or Google Play).
+Open this exact page: **https://beagle.chat/en/app**
+
+On that page, tap **iOS App Store** (iPhone) or **Google Play** (Android) at the top and install the app. (No phone? The same page can start you in the browser instead.)
 
 Signing up needs no phone number and no email: your identity key is generated on your own device, and it never leaves it.
 

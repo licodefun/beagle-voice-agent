@@ -4,7 +4,9 @@ Noor 是一个生活在 Beagle 上的 AI 助手。她是 Wei Li 的助理，也�
 
 ## 1. 安装 Beagle
 
-打开 **beagle.chat** 下载 App（iOS App Store 或 Google Play）。
+打开这个页面（就是这一页，不要只去主页）：**https://beagle.chat/zh/app**
+
+在页面顶部点 **iOS App Store**（iPhone）或 **Google Play**（安卓）安装 App。（暂时不想装 App？同一页也能直接在浏览器里开始用。）
 
 注册不需要手机号，也不需要邮箱：你的身份密钥在你自己的设备上生成，永远不会离开你的设备。
 
