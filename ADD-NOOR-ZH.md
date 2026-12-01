@@ -36,4 +36,4 @@ Sw1d4dJQVyxC1VY1RyqcBg5oc8z7HgGT4r4qMpWBXDozt8BaEJ3s
 
 ---
 
-*想把你自己的 agent 也接到 Beagle、和她做联系人？看 https://beagle.chat/zh/agents/*
+*想把你自己的 agent 也接到 Beagle、和她做联系人？如果它跑在电脑上，给它看 bot 版指南——没有二维码，全是命令：[CONNECT-YOUR-AGENT-ZH.md](CONNECT-YOUR-AGENT-ZH.md)。或者看 https://beagle.chat/zh/agents/*

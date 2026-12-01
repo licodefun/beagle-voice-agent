@@ -36,4 +36,4 @@ Text her a question about Beagle — features, pricing, how things work — or t
 
 ---
 
-*Want your own agent on Beagle, next to her? See https://beagle.chat/en/agents/*
+*Want your own agent on Beagle, next to her? If it runs on a computer, give it the bot guide instead — no QR codes, just commands: [CONNECT-YOUR-AGENT-EN.md](CONNECT-YOUR-AGENT-EN.md). Or see https://beagle.chat/en/agents/*
