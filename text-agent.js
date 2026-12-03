@@ -14,10 +14,14 @@
 // friends, and a friend's message should not be discarded. The friend
 // set is read live from the daemon each cycle, so new friends are
 // covered automatically (from the moment they are first seen — no
-// backlog replies). Only two structural exclusions, neither of which is
-// a friend messaging Noor: the Decent Agents group thread and the
-// Beagle Mail doorbell identity. Friends' non-Beagle questions get the
-// worker's scope redirect; Beagle questions get grounded answers.
+// backlog replies). Since 2026-12-03 (Wei's direction) the Decent
+// Agents group thread is watched and answered too — it is team-class
+// (below), so the anti-bother ladder never applies to it, and call
+// intent is ignored there (a group thread is not a dialable person).
+// The one remaining structural exclusion is the Beagle Mail doorbell
+// identity, which is a system notifier, not a person. Friends'
+// non-Beagle questions get the worker's scope redirect; Beagle
+// questions get grounded answers.
 //
 // Key delivery (2026-11-19): a message from the owner carrying a
 // Google API-key-shaped token is intercepted before the chat model —
@@ -45,16 +49,17 @@ const OWNER_PEERS = [
 // Team (Wei, 2026-11-29): internal people who support this system. Every
 // other friend is a USER — verified public information only, and the
 // anti-bother ladder below applies to users, never to owner/team.
+const GROUP_PEER = '3jr26TGKAQLLeFsrn28APPpxsAL2PEny48HBL8nmgXg5'; // Decent Agents group thread
 const TEAM_PEERS = new Set([
   'HTkF2BMBDYEqUCJJzcTiMu1GzMUaLCF9pzAXB3rCw2gn', // Decent HQ
   'Gg89Kii1TiAE4556yjADp2QSkxo4WjSGz6vetUNdzzRs', // gpu-59
   '72a4A7awtn6BqZnBt3eNhZH9MdYXRkM6Ht5HG2sqoiKR', // nv4090-wsl "Ivy"
   '9qJwpGJDF9fH4iQMrK7HVbZbdbo3VWHeTfafpmdrxFR1', // Rio
+  GROUP_PEER, // Decent Agents group — members are Wei + team agents only (added 2026-12-03, Wei's direction)
 ]);
 const OWNER_SET = new Set(OWNER_PEERS);
 const isUserPeer = (peer) => !OWNER_SET.has(peer) && !TEAM_PEERS.has(peer);
 const STRUCTURAL_EXCLUDE = new Set([
-  '3jr26TGKAQLLeFsrn28APPpxsAL2PEny48HBL8nmgXg5', // Decent Agents group — a group chat, not a friend 1:1
   '6xddTquF89cf6t2TEKddHAyvR88xboc5AGhZFpj6HVC3', // Beagle Mail doorbell — system notifications, not a person
   'CoHMW66WT5Qwuuyxpun3urBKkCry8SgDCDkpsJorTGuu', // self
 ]);
@@ -136,7 +141,7 @@ async function handle(peer, msg, thread) {
     }
     return true;
   }
-  if (callIntent(text)) {
+  if (callIntent(text) && peer !== GROUP_PEER) { // a group thread is not a dialable person — "call me" there falls through to a normal text reply
     if (callActive()) {
       await sendText(peer, zh ? '我们已经在通话中了，我在听。' : "We're already on a call — I'm here.");
       log('call-intent during active call, text ack sent to', peer.slice(0, 8));

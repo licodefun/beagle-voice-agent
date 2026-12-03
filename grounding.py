@@ -38,6 +38,7 @@ TEAM_IDS = {
     'Gg89Kii1TiAE4556yjADp2QSkxo4WjSGz6vetUNdzzRs',  # gpu-59 — 4090-machine agent
     '72a4A7awtn6BqZnBt3eNhZH9MdYXRkM6Ht5HG2sqoiKR',  # nv4090-wsl "Ivy" — 4090 ASR/TTS agent
     '9qJwpGJDF9fH4iQMrK7HVbZbdbo3VWHeTfafpmdrxFR1',  # Rio — Wei's Grok bot
+    '3jr26TGKAQLLeFsrn28APPpxsAL2PEny48HBL8nmgXg5',  # Decent Agents group thread — members are Wei + team agents only; watched by the text agent since 2026-12-03 (Wei's direction)
 }
 def team_member(peer_id):
     return peer_id in TEAM_IDS
