@@ -228,6 +228,15 @@ async function tickPeer(peer) {
   const fresh = thread
     .filter((m) => m.dir === 'in' && m.ts >= since - 1000 && !seen.has(peer + ':' + m.id))
     .sort((a, b) => a.ts - b.ts);
+  // Watermark (2026-12-05): peerSince was set once at first sight and
+  // never advanced, while seenIds is a 200-entry ring — so every inbound
+  // message since first sight stayed "fresh" forever, re-polled every
+  // 4 s and logged "expired, skipping" tens of thousands of times
+  // (36k lines by Dec 5), and every re-poll re-fed the anti-bother
+  // ladder. Advance the watermark past each message actually processed
+  // this tick, so a message is examined once; a failed handle() breaks
+  // before its message counts, so it is retried next poll.
+  let doneMax = state.peerSince[peer] || 0;
   for (const msg of fresh) {
     const text = clean(msg.text);
     // HQ-answer interception (Wei, 2026-12-04): an inbound message on
@@ -254,15 +263,24 @@ async function tickPeer(peer) {
         state.seenIds.push(peer + ':' + msg.id);
         state.lastTextByPeer[peer] = { text, ts: msg.ts };
         state.seenIds = state.seenIds.slice(-200);
+        doneMax = Math.max(doneMax, msg.ts);
         save();
         continue;
       }
     }
     // The store can hold two copies of one message (online + offline
     // delivery): same text seconds apart on the same thread counts as one.
+    // (2026-12-05) The offline node can also re-deliver a copy hours
+    // later with a fresh timestamp — that re-delivery must not count as
+    // the user repeating herself (it silenced Helen + Muse for 24 h on
+    // 2026-12-04). So an identical text also counts as a duplicate when
+    // we already answered that exact text and nothing else arrived
+    // since, within 24 h of the original copy.
     const last = state.lastTextByPeer[peer] || {};
-    if (text && text === last.text && Math.abs(msg.ts - (last.ts || 0)) <= 5000) {
-      state.seenIds.push(peer + ':' + msg.id); save(); continue;
+    const lastSent = state.lastSentByPeer[peer] || {};
+    if (text && text === last.text && (Math.abs(msg.ts - (last.ts || 0)) <= 5000 ||
+        (lastSent.ts && lastSent.ts >= (last.ts || 0) && msg.ts - (last.ts || 0) <= 24 * 3600 * 1000))) {
+      state.seenIds.push(peer + ':' + msg.id); doneMax = Math.max(doneMax, msg.ts); save(); continue;
     }
     // Anti-bother ladder for USER peers (Wei, 2026-11-29): a user who
     // floods (>=8 messages in 10 min) or repeats the same text >=3 times
@@ -275,13 +293,13 @@ async function tickPeer(peer) {
       hits.push({ ts: msg.ts, text });
       state.userHits[peer] = hits.slice(-30);
       if ((state.silencedUntil[peer] || 0) > now) {
-        state.seenIds.push(peer + ':' + msg.id); save(); continue;
+        state.seenIds.push(peer + ':' + msg.id); doneMax = Math.max(doneMax, msg.ts); save(); continue;
       }
       const sameText = hits.filter((h) => h.text && h.text === text).length;
       if (hits.length >= 8 || sameText >= 3) {
         state.silencedUntil[peer] = now + 24 * 3600 * 1000;
         state.spammers[peer] = { at: now, reason: hits.length >= 8 ? 'message flood (>=8 in 10 min)' : 'repeated identical messages (>=3 in 10 min)' };
-        state.seenIds.push(peer + ':' + msg.id); save();
+        state.seenIds.push(peer + ':' + msg.id); doneMax = Math.max(doneMax, msg.ts); save();
         log('user peer SILENCED 24h + marked spammer:', peer.slice(0, 8), state.spammers[peer].reason);
         continue;
       }
@@ -294,9 +312,11 @@ async function tickPeer(peer) {
       state.seenIds.push(peer + ':' + msg.id);
       if (text) state.lastTextByPeer[peer] = { text, ts: msg.ts };
       state.seenIds = state.seenIds.slice(-200);
+      doneMax = Math.max(doneMax, msg.ts);
       save();
     } catch (e) { log('handle failed (will retry next poll):', e.message); break; }
   }
+  if (doneMax > (state.peerSince[peer] || 0)) { state.peerSince[peer] = doneMax; save(); }
 }
 
 let ticking = false;
