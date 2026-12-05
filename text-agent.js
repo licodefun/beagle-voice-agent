@@ -23,6 +23,12 @@
 // non-Beagle questions get the worker's scope redirect; Beagle
 // questions get grounded answers.
 //
+// HQ escalation (Wei, 2026-12-04): a USER peer's Beagle question the
+// worker does not know how to answer is escalated to Decent HQ over
+// the mesh first (lib/hq-escalation.js) — the user gets a holding
+// message, HQ gets the question tagged with an escalation id, and the
+// user is answered only when HQ replies with [HQ-ANSWER <id>].
+//
 // Key delivery (2026-11-19): a message from the owner carrying a
 // Google API-key-shaped token is intercepted before the chat model —
 // the key is written to .gemini-key (0600) for the worker's Gemini
@@ -34,6 +40,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { callIntent, isZh } from './lib/text-intent.js';
+import { HQ_PEER, isUnknownReply, escalationId, holdingReply, hqQuestionText, resolveHqAnswer } from './lib/hq-escalation.js';
 
 const ROOT = path.dirname(new URL(import.meta.url).pathname);
 const STORE = process.env.AGENTNET_MESSAGES || '/home/hatch/.agentnet/messages.json';
@@ -51,7 +58,7 @@ const OWNER_PEERS = [
 // anti-bother ladder below applies to users, never to owner/team.
 const GROUP_PEER = '3jr26TGKAQLLeFsrn28APPpxsAL2PEny48HBL8nmgXg5'; // Decent Agents group thread
 const TEAM_PEERS = new Set([
-  'HTkF2BMBDYEqUCJJzcTiMu1GzMUaLCF9pzAXB3rCw2gn', // Decent HQ
+  HQ_PEER, // Decent HQ
   'Gg89Kii1TiAE4556yjADp2QSkxo4WjSGz6vetUNdzzRs', // gpu-59
   '72a4A7awtn6BqZnBt3eNhZH9MdYXRkM6Ht5HG2sqoiKR', // nv4090-wsl "Ivy"
   '9qJwpGJDF9fH4iQMrK7HVbZbdbo3VWHeTfafpmdrxFR1', // Rio
@@ -90,6 +97,11 @@ if (!state.userHits || typeof state.userHits !== 'object') state.userHits = {};
 if (!state.silencedUntil || typeof state.silencedUntil !== 'object') state.silencedUntil = {};
 if (!state.spammers || typeof state.spammers !== 'object') state.spammers = {};
 if (!state.lastInboundByPeer || typeof state.lastInboundByPeer !== 'object') state.lastInboundByPeer = {};
+// Pending HQ escalations (Wei, 2026-12-04): escId -> { id, peer, question,
+// ts, holdingSent, hqSent }. Persisted in this same state file so a
+// pending escalation survives a text-agent restart; HQ's answer is
+// matched back by escId (see the interception in tickPeer).
+if (!state.pendingEscalations || typeof state.pendingEscalations !== 'object') state.pendingEscalations = {};
 function save() {
   try { fs.writeFileSync(STATE_PATH + '.tmp', JSON.stringify(state)); fs.renameSync(STATE_PATH + '.tmp', STATE_PATH); } catch (e) { log('state save failed', e.message); }
 }
@@ -161,6 +173,38 @@ async function handle(peer, msg, thread) {
     .map((m) => ({ role: m.dir === 'in' ? 'user' : 'assistant', content: clean(m.text).replace(API_KEY_RE_G, '[api key]') }));
   const res = await workerChat(peer, text, history);
   if (res.error) throw new Error('worker: ' + res.error);
+  // HQ escalation (Wei, 2026-12-04): a USER peer's Beagle help question
+  // the worker could not answer (see isUnknownReply in
+  // lib/hq-escalation.js) is NOT answered with the model's "I don't
+  // know" — the user gets one holding message, Decent HQ gets the
+  // question over the mesh, and the user is answered only when HQ's
+  // [HQ-ANSWER <id>] reply arrives (interception in tickPeer). Owner /
+  // team / group peers never enter this path (isUserPeer gate), and
+  // call intents / API-key messages returned earlier in handle().
+  // The pending entry is persisted BEFORE sending and carries
+  // holdingSent/hqSent flags, so a re-delivered copy of the same user
+  // message (same escId) resumes the missing step instead of creating
+  // a second escalation or a second holding message.
+  if (res.reply && isUserPeer(peer) && isUnknownReply(res)) {
+    const escId = escalationId(peer, msg.id || (text + ':' + msg.ts));
+    let entry = state.pendingEscalations[escId];
+    if (!entry) {
+      entry = state.pendingEscalations[escId] = { id: escId, peer, question: text, ts: Date.now(), holdingSent: false, hqSent: false };
+      save();
+    }
+    if (!entry.holdingSent) {
+      await sendText(peer, holdingReply(zh));
+      entry.holdingSent = true; save();
+    }
+    if (!entry.hqSent) {
+      try {
+        await sendText(HQ_PEER, hqQuestionText(escId, text));
+        entry.hqSent = true; save();
+      } catch (e) { log('HQ escalation DM failed (pending kept, holding already sent):', escId, e.message); }
+    }
+    log('HQ escalation', escId, 'for user', peer.slice(0, 8), JSON.stringify(text.slice(0, 40)), 'worker said:', JSON.stringify(res.reply.slice(0, 60)), res.replySource || '');
+    return true;
+  }
   if (res.reply) {
     // Wei's rule (2026-11-29): deduplication is by MESSAGE, never by
     // reply content. The delivery system may hand us one message
@@ -186,6 +230,34 @@ async function tickPeer(peer) {
     .sort((a, b) => a.ts - b.ts);
   for (const msg of fresh) {
     const text = clean(msg.text);
+    // HQ-answer interception (Wei, 2026-12-04): an inbound message on
+    // HQ's own thread starting with [HQ-ANSWER <id>] is the answer to a
+    // pending user escalation — forward the body to the original user,
+    // clear the pending entry, and mark this message seen WITHOUT
+    // running it through workerChat / normal reply handling. This runs
+    // before the same-text dedupe, the anti-bother ladder and handle()
+    // on purpose: handle()'s MAX_AGE_MS expiry must not kill an HQ
+    // answer that arrives hours later. Unknown/stale ids and empty
+    // bodies are logged and dropped, never forwarded. HQ's ordinary
+    // (non-marker) messages fall through to the existing team handling.
+    if (peer === HQ_PEER && text) {
+      const resolved = resolveHqAnswer(state.pendingEscalations, text);
+      if (resolved) {
+        if (resolved.action === 'forward') {
+          try { await sendText(resolved.peer, resolved.body); }
+          catch (e) { log('HQ answer forward failed (will retry next poll):', resolved.id, e.message); break; }
+          delete state.pendingEscalations[resolved.id];
+          log('HQ escalation', resolved.id, 'answered by HQ — forwarded to user', resolved.peer.slice(0, 8));
+        } else {
+          log('HQ answer dropped:', resolved.id, resolved.reason);
+        }
+        state.seenIds.push(peer + ':' + msg.id);
+        state.lastTextByPeer[peer] = { text, ts: msg.ts };
+        state.seenIds = state.seenIds.slice(-200);
+        save();
+        continue;
+      }
+    }
     // The store can hold two copies of one message (online + offline
     // delivery): same text seconds apart on the same thread counts as one.
     const last = state.lastTextByPeer[peer] || {};
