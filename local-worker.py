@@ -12,7 +12,7 @@ import subprocess, socket, urllib.request, urllib.error, http.client, signal, at
 from piper import PiperVoice
 from local_policy import bilingual_choice, completed_sentence, spoken_sentences, is_repeat_of_recent, repeat_fallback
 from speech_levels import normalize_wav_bytes, cap_spoken
-from grounding import owner_allowed, team_member, current_clock, clock_intent, clock_reply, contextual_system, call_system, fix_self_name, story_intent, endcall_intent, closing_reply, latency_excuse_repair, hearing_claim_repair, text_reply_repair, identity_intent, identity_reply, capabilities_intent, capabilities_reply, team_roster_intent, team_roster_reply, role_correction_intent, role_correction_reply, stack_intent, stack_reply
+from grounding import owner_allowed, team_member, current_clock, clock_intent, clock_reply, contextual_system, call_system, fix_self_name, story_intent, endcall_intent, closing_reply, latency_excuse_repair, hearing_claim_repair, text_reply_repair, identity_intent, identity_reply, capabilities_intent, capabilities_reply, team_roster_intent, team_roster_reply, role_correction_intent, role_correction_reply, stack_intent, stack_reply, group_intent, group_reply
 from beagle_faq import beagle_topic, scope_redirect, pricing_question, unknown_pricing
 ROOT = Path(__file__).resolve().parent
 MODELS = ROOT / 'models'
@@ -77,7 +77,11 @@ def _tts_text(text, lang):
 def _gpu_key():
     global _GPU_KEY
     if _GPU_KEY is None:
-        try: _GPU_KEY = (ROOT / '.gpu-key').read_text().strip()
+        # Router (gpu.beagle.chat, 2026-12-04): its own caller key in
+        # .gpu-key-router (bgpu_…); the direct 4090 host key stays in
+        # .gpu-key. The base URL decides which file is read.
+        key_file = '.gpu-key-router' if 'gpu.beagle.chat' in GPU_BASE else '.gpu-key'
+        try: _GPU_KEY = (ROOT / key_file).read_text().strip()
         except Exception: _GPU_KEY = os.environ.get('BVA_GPU_KEY', '')
     return _GPU_KEY
 MINI_BASE = os.environ.get('BVA_MINI_BASE', 'https://mini.beagle.chat/v1')
@@ -470,6 +474,12 @@ def handle_request(req):
                     reply=team_roster_reply(text);result['replySource']='team-roster-deterministic'
                 elif op == 'chat' and role_correction_intent(text):
                     reply=role_correction_reply(text);result['replySource']='role-correction-deterministic'
+                elif op == 'chat' and group_intent(text):
+                    # Group creation/cost questions get the verified steps,
+                    # not the model and not the scope-redirect: the model
+                    # has no group facts in its prompt (Helen, 2026-12-05
+                    # 00:00 PST, got the brush-off 4 times for exactly this).
+                    reply=group_reply(text);result['replySource']='group-deterministic'
                 elif not beagle_topic(text,history) and not owner_allowed(trusted_peer) and not team_member(trusted_peer):
                     reply=scope_redirect(text);result['replySource']='scope-redirect'
                 else:
@@ -507,7 +517,13 @@ def handle_request(req):
                                 reply = repeat_fallback(text); result['repeatGuard'] = 'fallback'
                             else:
                                 reply = retry; result['repeatGuard'] = 'regenerated'
-                reply = finalize(reply)
+                # Deterministic replies are authored text — finalize() is
+                # the voice brevity pass (1 sentence, 300 chars) and would
+                # cut them: the first group-steps test came back as only
+                # "I can't create the group for you". Only model replies
+                # go through it; deterministic ones pass through intact.
+                if (result.get('replySource') or '').startswith('local-model'):
+                    reply = finalize(reply)
                 if op == 'chat':
                     # Typed text cannot be misheard (see grounding.py
                     # text_reply_repair): a chat reply must never claim

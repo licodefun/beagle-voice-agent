@@ -39,3 +39,28 @@ class StackIntentTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+from grounding import group_intent, group_reply
+from beagle_faq import beagle_topic
+
+class GroupIntentTests(unittest.TestCase):
+    def test_helen_verbatim_questions_hit(self):
+        # Verbatim from Helen (helenwu-avon), 2026-12-05 00:00 PST: both
+        # got the scope-redirect brush-off 4 times because beagle_topic
+        # had no English 'group'/'create'/'cost' keywords.
+        self.assertTrue(group_intent('I have only one group for now.  Any other costs once we start the group'))
+        self.assertTrue(group_intent('Can you create a group, Houyuan…'))
+        self.assertTrue(beagle_topic('I have only one group for now.  Any other costs once we start the group'))
+        self.assertTrue(beagle_topic('Can you create a group, Houyuan…'))
+
+    def test_group_reply_answers_both_questions(self):
+        r = group_reply('Can you create a group, Houyuan…')
+        self.assertIn('groups.beagles.eth', r)
+        self.assertIn('create', r)
+        self.assertIn('$1', r)
+        self.assertIn("can't create", r)
+
+    def test_unrelated_questions_miss(self):
+        self.assertFalse(group_intent('Can you speak French?'))
+        self.assertFalse(group_intent('what is a language model'))
+        self.assertFalse(group_intent('你好'))

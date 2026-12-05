@@ -23,7 +23,7 @@ Contradiction rule: if the latest transcript contradicts the conversation so far
 
 def beagle_topic(text, history=()):
     if re.search(r'天气|股价|股票|加州历史|选举|weather|stock price|history of california|election',text,re.I): return False
-    if re.search(r'beagle|decent|rio|sdk|cli|version|mobile|android|ios|extension|carrier|werift|turn|socket.?io|voice agent|语音|开发|故事|好友|朋友|身份|手机号|邮箱|电话|消息|聊天|隐私|加密|文件|群|安装|版本|收费|价格|开源|friend|identity|phone|email|encrypt|privacy|install|pricing|price|keypair|sign.?in|are you|你是谁|人工智能|真人',text,re.I): return True
+    if re.search(r'beagle|decent|rio|sdk|cli|version|mobile|android|ios|extension|carrier|werift|turn|socket.?io|voice agent|语音|开发|故事|好友|朋友|身份|手机号|邮箱|电话|消息|聊天|隐私|加密|文件|群|安装|版本|收费|价格|开源|friend|identity|phone|email|encrypt|privacy|install|pricing|price|keypair|sign.?in|are you|你是谁|人工智能|真人|group|create|cost|join',text,re.I): return True
     if re.search(r'what.*next|why|how|what about|接下来|为什么|为何|然后|怎么|那呢',text,re.I):
         users=[m.get('content','') for m in history if m.get('role')=='user']
         return bool(users and beagle_topic(users[-1]))

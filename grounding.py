@@ -128,6 +128,30 @@ def stack_reply(text):
         return '换成功了。通话里我的回复和语音识别都跑在你家里的 4090 显卡上，本地 CPU 模型做备份；文字消息的回复走 Google 的 Gemini 4 Hydrogen。'
     return "Yes — the switch worked. On calls, my replies and speech recognition run on your home RTX 4090 with the local CPU models as backup; my text replies run on Google's Gemini 4 Hydrogen."
 
+_GROUP_EN = re.compile(r'\bgroup\b.{0,30}\b(create|make|start|cost|price|fee|own|join|how)\b|\b(create|make|start)\b.{0,30}\bgroup\b|\bhow\b.{0,20}\bgroup\b|\bany other costs\b', re.I)
+_GROUP_ZH = re.compile(r'建群|创建.{0,6}群|群.{0,6}(创建|费用|价格|多少钱|怎么建|收费)|怎么.{0,6}建群')
+def group_intent(text):
+    t = text or ''
+    return bool(_GROUP_EN.search(t) or _GROUP_ZH.search(t))
+def group_reply(text):
+    # Verified steps (Decent HQ, 2026-12-04 16:15 correction): self-service
+    # via groups.beagles.eth, $1 per group for the first 5, payer creates.
+    # Deterministic because the small model has no group facts in its
+    # prompt: on 2026-12-05 00:00 PST Helen asked twice about creating a
+    # group and its costs and got the scope-redirect brush-off 4 times,
+    # then the re-delivery spam guard silenced her for 24 h.
+    if re.search(r'[\u4e00-\u9fff]', text or ''):
+        return ('我不能替你建这个群——建群的账号会永久成为群主，所以必须由你自己来建。'
+                '做法：把 groups.beagles.eth 加为好友（通讯录 → +，输入名字），给它发任意消息，'
+                '然后发：create <群名>。前 5 个群每个 1 美元，从你的 Beagle 余额扣；余额不足时它的回复会给你付款码和链接，付款到账群就建好了。'
+                '建好后它会把群地址发给你，你先自己加进去，再分享给别人。这 1 美元是一次性的建群费，'
+                '第 6 个群起的价格和有没有持续费用我还没有核实，遇到的话告诉我，我去和团队确认。')
+    return ('I can\'t create the group for you — the account that creates it becomes its creator permanently, so it has to be yours. '
+            'Here\'s how: add groups.beagles.eth as a friend (Contacts → +, type the name) and send it any message, then send: create <group name>. '
+            'Your first 5 groups cost $1 each, charged to your Beagle balance — if it\'s empty, its reply gives you a pay code and links, and the group is made when the payment lands. '
+            'You\'ll get the group address back; join it first yourself, then share it with your friends. '
+            'That $1 is a one-time creation fee — I don\'t have a verified price for a 6th group or any running fee, so if one appears, tell me and I\'ll check with the team.')
+
 def story_intent(text):
     return bool(re.search(r'\bstory\b|how.*(develop|build|built)|故事|开发.*(经过|经历|过程)|怎么.*(开发|做)|开发.*语音',text,re.I))
 
