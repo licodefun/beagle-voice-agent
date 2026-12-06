@@ -102,6 +102,12 @@ if (!state.lastInboundByPeer || typeof state.lastInboundByPeer !== 'object') sta
 // pending escalation survives a text-agent restart; HQ's answer is
 // matched back by escId (see the interception in tickPeer).
 if (!state.pendingEscalations || typeof state.pendingEscalations !== 'object') state.pendingEscalations = {};
+// Group mute (2026-12-06): the Decent Agents group muted Noor for
+// flooding during a fast multi-agent session. The mute arrives as an
+// inbound system message on the group thread; remember its end time
+// and never answer it — every attempted send while muted just earns
+// another bounce notice in the thread.
+if (!state.groupMutedUntil) state.groupMutedUntil = 0;
 function save() {
   try { fs.writeFileSync(STATE_PATH + '.tmp', JSON.stringify(state)); fs.renameSync(STATE_PATH + '.tmp', STATE_PATH); } catch (e) { log('state save failed', e.message); }
 }
@@ -206,6 +212,18 @@ async function handle(peer, msg, thread) {
     return true;
   }
   if (res.reply) {
+    if (peer === GROUP_PEER) {
+      // Group flood guards (2026-12-06, after the group muted Noor for
+      // flooding): respect an active mute, keep at least 60 s between
+      // group replies, and never send a near-duplicate of the reply
+      // just sent — in a fast multi-agent thread, other agents' re-asks
+      // must not turn into repeated posts from Noor.
+      const lastG = state.lastSentByPeer[peer] || {};
+      const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ').trim();
+      if ((state.groupMutedUntil || 0) > Date.now()) { log('group reply suppressed: muted'); return true; }
+      if (lastG.ts && Date.now() - lastG.ts < 60000) { log('group reply suppressed: 60s rate limit'); return true; }
+      if (lastG.text && norm(lastG.text) === norm(res.reply)) { log('group reply suppressed: near-duplicate of last group reply'); return true; }
+    }
     // Wei's rule (2026-11-29): deduplication is by MESSAGE, never by
     // reply content. The delivery system may hand us one message
     // several times; seen-ids + the same-text window collapse those
@@ -239,6 +257,33 @@ async function tickPeer(peer) {
   let doneMax = state.peerSince[peer] || 0;
   for (const msg of fresh) {
     const text = clean(msg.text);
+    // Group mute notices (2026-12-06): a system message, not a person.
+    // Record the mute and mark the notice seen without replying; while
+    // a mute is active, group messages are marked seen but never
+    // handled — she cannot send anyway, and each attempt just posts
+    // another bounce notice into the thread.
+    if (peer === GROUP_PEER && text) {
+      const mute = text.match(/muted in this group until (\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}) UTC/i);
+      if (mute) {
+        const until = Date.parse(mute[1] + 'T' + mute[2] + ':00Z');
+        if (!Number.isNaN(until) && until > (state.groupMutedUntil || 0)) {
+          state.groupMutedUntil = until;
+          log('group mute recorded until', new Date(until).toISOString());
+        }
+        state.seenIds.push(peer + ':' + msg.id);
+        state.seenIds = state.seenIds.slice(-200);
+        doneMax = Math.max(doneMax, msg.ts);
+        save();
+        continue;
+      }
+      if ((state.groupMutedUntil || 0) > Date.now()) {
+        state.seenIds.push(peer + ':' + msg.id);
+        state.seenIds = state.seenIds.slice(-200);
+        doneMax = Math.max(doneMax, msg.ts);
+        save();
+        continue;
+      }
+    }
     // HQ-answer interception (Wei, 2026-12-04): an inbound message on
     // HQ's own thread starting with [HQ-ANSWER <id>] is the answer to a
     // pending user escalation — forward the body to the original user,
