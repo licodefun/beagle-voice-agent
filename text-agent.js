@@ -41,6 +41,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { callIntent, isZh } from './lib/text-intent.js';
 import { HQ_PEER, isUnknownReply, escalationId, holdingReply, hqQuestionText, resolveHqAnswer } from './lib/hq-escalation.js';
+import { isAudioFile, transcribePcm } from './lib/voice-asr.js';
 
 const ROOT = path.dirname(new URL(import.meta.url).pathname);
 const STORE = process.env.AGENTNET_MESSAGES || '/home/hatch/.agentnet/messages.json';
@@ -79,6 +80,7 @@ async function friendPeers() {
     return arr.filter((f) => f && f.accepted && f.userid && !STRUCTURAL_EXCLUDE.has(f.userid)).map((f) => f.userid);
   } catch { return []; }
 }
+const DOWNLOADS = process.env.AGENTNET_DOWNLOADS || '/home/hatch/.agentnet/downloads';
 const KEY_PATH = path.join(ROOT, '.gemini-key');
 const API_KEY_RE = /(?:AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{20,})/;
 const API_KEY_RE_G = /(?:AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{20,})/g;
@@ -131,6 +133,37 @@ function workerChat(peer, text, history) {
   });
 }
 
+// Voice-message ASR (Wei, 2026-12-08): one worker 'asr' call for one
+// base64 PCM chunk (local faster-whisper; see lib/voice-asr.js).
+function workerAsr(pcmB64) {
+  return new Promise((resolve, reject) => {
+    const sock = net.createConnection(8768, '127.0.0.1');
+    let buf = '';
+    sock.setTimeout(120000);
+    sock.on('connect', () => sock.write(JSON.stringify({ op: 'asr', id: 'asr-' + Date.now(), pcm: pcmB64 }) + '\n'));
+    sock.on('data', (d) => {
+      buf += d; const i = buf.indexOf('\n');
+      if (i >= 0) { try { resolve(JSON.parse(buf.slice(0, i))); } catch (e) { reject(e); } sock.end(); }
+    });
+    sock.on('timeout', () => { sock.destroy(); reject(new Error('asr worker timeout')); });
+    sock.on('error', reject);
+  });
+}
+
+// Decode a downloaded voice file to 16 kHz s16le mono PCM via ffmpeg.
+function decodeToPcm(filePath) {
+  return new Promise((resolve, reject) => {
+    const ff = spawn('ffmpeg', ['-v', 'error', '-i', filePath, '-ar', '16000', '-ac', '1', '-f', 's16le', '-']);
+    const chunks = [];
+    ff.stdout.on('data', (d) => chunks.push(d));
+    ff.on('error', reject);
+    ff.on('close', (code) => {
+      if (code === 0) resolve(Buffer.concat(chunks));
+      else reject(new Error('ffmpeg exited ' + code + ' on ' + path.basename(filePath)));
+    });
+  });
+}
+
 async function sendText(peer, text) {
   const r = await fetch(DAEMON + '/api/chat-send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userid: peer, text }) });
   const d = await r.json().catch(() => ({}));
@@ -142,7 +175,25 @@ function callActive() {
 }
 
 async function handle(peer, msg, thread) {
-  const text = clean(msg.text);
+  let text = clean(msg.text);
+  // Voice messages (Wei, 2026-12-08): a voice note is a file message
+  // with empty text. Transcribe it with the local Whisper (worker asr
+  // op) and treat the transcript as the message text. An expired voice
+  // note is skipped like an expired text; a transcription that comes
+  // back empty or fails earns one honest fallback reply, never silence
+  // (the pre-ASR behaviour answered "I cannot process voice messages").
+  if (!text && isAudioFile(msg.file)) {
+    if (Date.now() - msg.ts > MAX_AGE_MS && !(state.forceIds || []).includes(msg.id)) { log('expired voice, skipping', peer.slice(0, 8), msg.ts); return true; }
+    try {
+      const pcm = await decodeToPcm(path.join(DOWNLOADS, path.basename(msg.file.name)));
+      if (pcm && pcm.length) text = clean(await transcribePcm(pcm, workerAsr));
+      if (text) log('voice transcribed on', peer.slice(0, 8), JSON.stringify(text.slice(0, 60)));
+    } catch (e) { log('voice transcription failed:', e.message); }
+    if (!text) {
+      await sendText(peer, 'I got your voice message, but I could not transcribe it just now — could you type it for me?');
+      return true;
+    }
+  }
   if (!text) return true;
   if (Date.now() - msg.ts > MAX_AGE_MS && !(state.forceIds || []).includes(msg.id)) { log('expired, skipping', peer.slice(0, 8), msg.ts); return true; }
   const zh = isZh(text);
