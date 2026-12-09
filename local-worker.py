@@ -439,7 +439,16 @@ def handle_request(req):
                     lim = 2 if story or not FAST or (ss and len(ss[0].strip()) < 8) else 1
                     r = ''.join(ss[:lim]).strip()[:550 if story else 300]
                     return cap_spoken(r) if FAST else r
-                if owner_allowed(trusted_peer) and clock_intent(text,history):
+                if op == 'chat' and not owner_allowed(trusted_peer) and not team_member(trusted_peer):
+                    # HQ (2026-12-09): NO automatic text replies to real
+                    # users. The canned scope-redirect ("I'm Noor, Wei's
+                    # AI assistant...") kept firing in Helen's thread and
+                    # racing/contradicting real answers from the main
+                    # agent. Owner and team threads are unchanged, and
+                    # voice-call turns (op != 'chat') are unchanged.
+                    # An empty reply makes text-agent.js send nothing.
+                    reply='';result['replySource']='auto-reply-disabled-user'
+                elif owner_allowed(trusted_peer) and clock_intent(text,history):
                     clock=current_clock();reply=clock_reply(text,clock);result['clock']=clock;result['replySource']='read-only-clock'
                 elif pricing_question(text) and beagle_topic(text,history):
                     reply=unknown_pricing(text);result['replySource']='documented-unknown-pricing'
