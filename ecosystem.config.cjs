@@ -39,6 +39,11 @@ module.exports = {
         BVA_RELAY: 'tcp',
         HOME: '/home/hatch',
         NODE_USE_ENV_PROXY: '1',
+        // 2026-12-09 (Wei): the agent program (voice + text together) runs
+        // on its OWN identity, Noor Voice (~/.agentnet-voice, daemon :8776).
+        // The main identity (noor.beagles.eth, :8766) belongs to Noor's
+        // Muse session personally — no program may point at it.
+        BEAGLE_URL: 'http://localhost:8776',
       },
       autorestart: true,
       restart_delay: 1000,
@@ -60,6 +65,9 @@ module.exports = {
         BVA_RELAY: 'tcp',
         HOME: '/home/hatch',
         NODE_USE_ENV_PROXY: '1',
+        // Same move as beagle-listener above: text + voice are ONE program
+        // on the Noor Voice identity (:8776), never the main identity.
+        BEAGLE_URL: 'http://localhost:8776',
       },
       autorestart: true,
       restart_delay: 1000,
