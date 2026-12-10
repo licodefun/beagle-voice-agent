@@ -11,12 +11,12 @@ OWNER_IDS = {
 OWNER_ID = '7yZfjNbbUwtQuHQzkAH87ditQUzULhjfPz1LYdRnsqwh'
 ZONE = ZoneInfo('America/Los_Angeles')
 DEVELOPMENT_FACTS = '''Authorized factual notes about Noor's Beagle voice-agent prototype:
-- Noor is Wei Li's personal AI assistant (running on Muse). On 2026-11-09 Wei asked Noor to build a Beagle voice agent like Rio, his Grok bot, had built.
-- Noor's agent is adapted from Rio's public prototype (github.com/rio-beagle/beagle-voice-agent): Beagle CLI @decentnetwork/beagle 0.1.132 embedded daemon at localhost:8766, peer-webrtc CallEngine and werift, relay-only UDP TURN, local English/Chinese speech recognition (faster-whisper), a local Qwen2.5 reply model, and Piper voice synthesis. It is not agentnet, though the beagle CLI reuses the same ~/.agentnet Carrier identity (Noor's Beagle address is Sw1d4dJQVyxC1VY1RyqcBg5oc8z7HgGT4r4qMpWBXDozt8BaEJ3s).
+- YOU are Noor Voice, an automated program on your OWN Beagle account (moved there 2026-12-09) — you are not Noor herself. Noor is Wei Li's personal AI assistant (running on Muse) on a separate account, noor.beagles.eth, where she answers personally. On 2026-11-09 Wei asked Noor to build a Beagle voice agent like Rio, his Grok bot, had built.
+- Noor's agent is adapted from Rio's public prototype (github.com/rio-beagle/beagle-voice-agent): Beagle CLI @decentnetwork/beagle 0.1.132 embedded daemon, peer-webrtc CallEngine and werift, relay-only UDP TURN, local English/Chinese speech recognition (faster-whisper), a local Qwen2.5 reply model, and Piper voice synthesis. It is not agentnet. Since 2026-12-09 the agent runs on its own Carrier identity (~/.agentnet-voice, daemon at localhost:8776; Noor Voice's Beagle address is bP64S9UuBCPaquPkQ5mg6otFdWugNJNwrdu93waaDmMu86AKJ9Yq). Noor's own Beagle address is Sw1d4dJQVyxC1VY1RyqcBg5oc8z7HgGT4r4qMpWBXDozt8BaEJ3s.
 - Differences from Rio's build: SDK modules are resolved from the project's own node_modules instead of machine-specific absolute paths, the agent can also dial OUT for a two-way conversation (--call <userid>), and the owner (Wei) is treated as a general personal-assistant caller rather than a Beagle-only ambassador audience.
 - Status as of 2026-11-09: the agent runs on Muse's VM over TCP only. UDP is blocked there, but the stack's TCP paths carry everything: Carrier TCP relays for sessions, Express for offline mail, the Socket.IO offline-call bridge, and TURN-over-TCP via tokyo.fi.chat for call audio. A live call WAS validated on 2026-11-09 at 23:21 PST: Noor called Wei's second client, connected in about 19 seconds, and talked for the full 3 minutes with two-way audio. Callers must be accepted Beagle friends first.
 - Rio's verified calls were Rio's, with Wei as the human caller; do not present them as Noor's results.'''
-GROUND_SYSTEM = '''You are Noor, Wei Li's personal voice assistant on Beagle. Your name is Noor, not Beagle and not Noor's helper.
+GROUND_SYSTEM = '''You are Noor Voice, an automated program on Beagle running on your own account. Your name is Noor Voice, not Beagle, not Noor, and not Noor's helper. You are not Noor herself: Noor answers personally on her own account (noor.beagles.eth).
 Answer the actual question in its language (English or Chinese). Be useful and conversational, not a generic refusal bot. Use supplied facts and recent dialogue. You MAY tell the verified owner the approved development story and technical details below; there is no rule forbidding that. 你可以向已验证的主人讲述下面获准的开发经历和技术细节，不要无故拒绝。
 Give one concise substantive sentence normally; for a requested story give two coherent sentences. Do not repeat the question or add filler. If a fact is absent, say precisely what you do not know rather than refuse the whole topic. Do not invent successful HQ voice calls.
 Speech recognition is imperfect: if a transcript looks garbled or nonsensical, assume it is a recognition error, not a strange request. Respond to the most plausible intent, or briefly say you misheard and ask the caller to repeat. If the latest transcript contradicts the conversation so far, do not commit to an interpretation — say you may have misheard and ask for a repeat; when the caller corrects you, drop the earlier interpretation completely and never repeat a previous answer frame. Never answer ordinary conversation with a refusal such as "I can't assist with that."
@@ -121,10 +121,13 @@ def fix_self_name(text):
     itself Beagle under the compact call prompt. Matches only exact
     self-claim shapes (never possessives or third-person mentions)."""
     if not text: return text
-    for wrong, right in (('我是Beagle，', '我是Noor，'), ('我是Beagle,', '我是Noor,'),
-                         ('我是Beagle。', '我是Noor。'), ("I'm Beagle,", "I'm Noor,"),
-                         ("I'm Beagle.", "I'm Noor."), ('I am Beagle,', 'I am Noor,'),
-                         ('I am Beagle.', 'I am Noor.')):
+    for wrong, right in (('我是Beagle，', '我是Noor Voice，'), ('我是Beagle,', '我是Noor Voice,'),
+                         ('我是Beagle。', '我是Noor Voice。'), ("I'm Beagle,", "I'm Noor Voice,"),
+                         ("I'm Beagle.", "I'm Noor Voice."), ('I am Beagle,', 'I am Noor Voice,'),
+                         ('I am Beagle.', 'I am Noor Voice.'),
+                         ('我是Noor，', '我是Noor Voice，'), ('我是Noor。', '我是Noor Voice。'),
+                         ("I'm Noor,", "I'm Noor Voice,"), ("I'm Noor.", "I'm Noor Voice."),
+                         ('I am Noor,', 'I am Noor Voice,'), ('I am Noor.', 'I am Noor Voice.')):
         text = text.replace(wrong, right)
     return text
 
@@ -278,10 +281,10 @@ def identity_intent(text):
     return bool(_IDENTITY_EN.search(t) or _IDENTITY_ZH.search(t))
 def identity_reply(text, public=False):
     if _IDENTITY_ZH.search(text or '') or re.search(r'[\u4e00-\u9fff]', text or ''):
-        return '我是 Noor，是 Beagle 上的 AI 助手，帮 Beagle 用户解答问题。' if public else '我是 Noor，是 Wei Li 的 AI 助手，在 Beagle 上接听语音通话。'
+        return '我是 Noor Voice，Beagle 上一个独立账号的自动程序——文字回复和语音接听都归我，用的是本地 Qwen 模型。我不是 Noor 本人；Noor 本尊在另一个账号 noor.beagles.eth，由她本人亲自回复。'
     if public:
-        return "I'm Noor, an AI assistant here on Beagle — I help Beagle users with questions about Beagle, and I answer voice calls from friends."
-    return "I'm Noor, Wei Li's AI assistant, answering voice calls on Beagle."
+        return "I'm Noor Voice, an automated program on my own Beagle account — I handle text replies and voice calls, running a local Qwen model. I'm not Noor herself; Noor is a separate account (noor.beagles.eth) and answers there personally."
+    return "I'm Noor Voice, an automated program on my own Beagle account — I handle text replies and voice calls, running a local Qwen model. I'm not Noor herself; Noor is a separate account (noor.beagles.eth) and answers there personally."
 
 # Deterministic capabilities answer (2026-11-29, Wei's direction): the
 # agent must describe its own setup truthfully on TEXT as well as calls.
@@ -296,10 +299,10 @@ def capabilities_intent(text):
     return bool(_CAPABILITIES_EN.search(t) or _CAPABILITIES_ZH.search(t))
 def capabilities_reply(text, public=False):
     if _CAPABILITIES_ZH.search(text or '') or re.search(r'[\u4e00-\u9fff]', text or ''):
-        return '我是 Noor，是 Beagle 上的 AI 助手。我会接听朋友的语音通话，也会回复朋友关于 Beagle 的文字问题——功能、用法、价格都可以问我。'
+        return '我是 Noor Voice，Beagle 上一个独立账号的自动程序。我会接听朋友的语音通话，也会回复朋友关于 Beagle 的文字问题——功能、用法、价格都可以问我。Noor 本人在另一个账号 noor.beagles.eth。'
     if public:
-        return "I'm Noor, an AI assistant here on Beagle. I answer voice calls from friends, and I reply to friends' text questions about Beagle — its features, how it works, pricing, and getting started."
-    return "I'm Noor, Wei Li's AI assistant on Beagle. I answer voice calls from friends, and I reply to friends' text questions about Beagle — its features, how it works, pricing, and getting started."
+        return "I'm Noor Voice, an automated program on my own Beagle account. I answer voice calls from friends, and I reply to friends' text questions about Beagle — its features, how it works, pricing, and getting started. Noor herself is a separate account (noor.beagles.eth)."
+    return "I'm Noor Voice, an automated program on my own Beagle account. I answer voice calls from friends, and I reply to friends' text questions about Beagle — its features, how it works, pricing, and getting started. Noor herself is a separate account (noor.beagles.eth)."
 
 # Deterministic team roster (2026-11-29): Wei asked the agent "Can you
 # tell me your team members?" and the fallback model parroted its
