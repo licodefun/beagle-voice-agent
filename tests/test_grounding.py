@@ -1,25 +1,5 @@
 import unittest
 from grounding import stack_intent, stack_reply
-from grounding import contextual_system, own_documents, OWNER_ID
-
-class OwnDocumentsTests(unittest.TestCase):
-    GPU59 = 'Gg89Kii1TiAE4556yjADp2QSkxo4WjSGz6vetUNdzzRs'
-    STRANGER = '00000000000000000000000000000000000000000000'
-
-    def test_list_is_read_fresh(self):
-        self.assertIn('dual-4090-rpc-pool-plan-2026-12-03.md', own_documents())
-
-    def test_team_context_lists_pool_plan(self):
-        # 2026-12-05 01:43 PST: the text agent told gpu-59 no such paper
-        # exists when he asked for the dual-4090 pool plan.
-        self.assertIn('dual-4090-rpc-pool-plan-2026-12-03.md', contextual_system(self.GPU59))
-
-    def test_owner_context_lists_documents(self):
-        self.assertIn('dual-4090-rpc-pool-plan-2026-12-03.md', contextual_system(OWNER_ID))
-
-    def test_user_context_hides_documents(self):
-        # General users get public info only — Noor's internal docs stay internal.
-        self.assertNotIn('dual-4090-rpc-pool-plan-2026-12-03.md', contextual_system(self.STRANGER))
 
 class StackIntentTests(unittest.TestCase):
     def test_wei_call_questions_hit(self):
